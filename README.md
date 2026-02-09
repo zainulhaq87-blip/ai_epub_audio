@@ -47,7 +47,9 @@ uv run epub2audiobook --help
 - Input EPUB: `data/input_epubs/<book>.epub`
 - Voice sample WAV: `data/voice_samples/narrator.wav`
 - Extracted outputs: `data/work/<BookTitle>/book.json`, `book.txt`
-- Audio output: any path you pass with `--out`
+- Audio output:
+  - default (no `--out`): based on input JSON name, e.g. `My Book.json` -> `My Book_1.wav`, `My Book_2.wav`, ...
+  - custom: any base path you pass with `--out` (parts become `<out_stem>_1.wav`, `<out_stem>_2.wav`, ...)
 
 Create voice-sample folder once:
 
@@ -113,15 +115,19 @@ After `extract`, render the whole book from JSON:
 ```bash
 uv run epub2audiobook tts-book data/work/Night/book.json \
   --speaker-wav data/voice_samples/narrator.wav \
-  --out data/work/Night/book.wav \
   --lang en \
   --device cpu
 ```
+
+With the command above (no `--out`), output files are named from the JSON file stem.
+Example: `data/work/Night/book.json` -> `data/work/Night/book_1.wav`, `data/work/Night/book_2.wav`, ...
 
 Useful options:
 - `--chapter <index>` render one chapter only
 - `--max-units <n>` render only first N units (fast smoke test)
 - `--pause-ms <n>` pause inserted between synthesized units
+- `--resume/--no-resume` resume interrupted synthesis (default: `--resume`)
+- `--part-minutes <n>` set target part length; use `0` for a single WAV
 
 Example smoke test:
 
@@ -132,6 +138,19 @@ uv run epub2audiobook tts-book data/work/Night/book.json \
   --device cpu \
   --max-units 3
 ```
+
+Resume an interrupted run:
+
+```bash
+uv run epub2audiobook tts-book data/work/Night/book.json \
+  --speaker-wav data/voice_samples/narrator.wav \
+  --resume
+```
+
+Resume details:
+- Unit audio is cached in `.<out_stem>_units/` next to the output files.
+- Checkpoint state is stored in `.<out_stem>.tts_state.json`.
+- On restart, completed units are skipped and only missing units are synthesized.
 
 ## Notes
 
