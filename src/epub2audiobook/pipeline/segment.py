@@ -16,7 +16,7 @@ def split_sentences(text: str) -> List[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
-def chunk_text(text: str, max_chars: int = 1200) -> List[str]:
+def chunk_text(text: str, max_chars: int = 200) -> List[str]:
     """
     Make chunks suitable for TTS later. For now, just store them in JSON.
     """

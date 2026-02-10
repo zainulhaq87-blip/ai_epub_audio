@@ -51,6 +51,54 @@ uv run epub2audiobook --help
   - default (no `--out`): based on input JSON name, e.g. `My Book.json` -> `My Book_1.wav`, `My Book_2.wav`, ...
   - custom: any base path you pass with `--out` (parts become `<out_stem>_1.wav`, `<out_stem>_2.wav`, ...)
 
+## One Command (Auto EPUB + Extract + Audiobook)
+
+Set your narrator WAV once in `configs/pipeline.toml`:
+
+```toml
+[audio]
+speaker_wav = "data/voice_samples/narrator.wav"
+```
+
+Then, if `data/input_epubs/` contains exactly one `.epub`, run the full pipeline:
+
+```bash
+uv run epub2audiobook run-auto
+```
+
+This command will:
+- auto-detect the single EPUB in `data/input_epubs`
+- extract JSON + TXT into `data/work/<BookTitle>/`
+- generate audiobook WAV part files from that JSON
+
+Makefile shortcut:
+
+```bash
+make audiobook
+```
+
+`run-auto` and `make audiobook` both read defaults from `configs/pipeline.toml` (input folder, output folder, speaker WAV, language, device, pause, part length).
+
+## Makefile Usage
+
+Run full pipeline (auto-detect one EPUB, extract, then generate audiobook):
+
+```bash
+make audiobook
+```
+
+Use a custom config file:
+
+```bash
+make audiobook CONFIG=configs/pipeline.toml
+```
+
+The Makefile command runs:
+
+```bash
+uv run epub2audiobook run-auto --config configs/pipeline.toml --resume
+```
+
 Create voice-sample folder once:
 
 ```bash

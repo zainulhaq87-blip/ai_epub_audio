@@ -1,0 +1,10 @@
+[paths]
+input_dir = "data/input_epubs"
+out_dir = "data/work"
+
+[audio]
+speaker_wav = "data/voice_samples/narrator_ai.wav"
+language = "en"
+device = "cpu"
+pause_ms = 250
+part_minutes = 30.0

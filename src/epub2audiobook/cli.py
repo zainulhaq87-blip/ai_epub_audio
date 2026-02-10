@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import hashlib
 from pathlib import Path
 import json
+import tomllib
 from typing import Any
 
 import numpy as np
@@ -16,6 +17,66 @@ from epub2audiobook.pipeline.ingest_epub import IngestOptions, ingest_epub
 from epub2audiobook.utils.io import ensure_dir, write_json, write_text
 
 app = typer.Typer(no_args_is_help=True)
+
+
+def _safe_book_dir_name(title: str) -> str:
+    safe_title = "".join([c if c.isalnum() or c in (" ", "-", "_") else "_" for c in title]).strip()
+    return "_".join(safe_title.split())[:80] or "book"
+
+
+def _load_pipeline_toml(config_path: Path) -> dict[str, Any]:
+    if not config_path.exists():
+        return {}
+    with config_path.open("rb") as f:
+        data = tomllib.load(f)
+    return data if isinstance(data, dict) else {}
+
+
+def _cfg_value(cfg: dict[str, Any], section: str, key: str, default: Any) -> Any:
+    block = cfg.get(section)
+    if not isinstance(block, dict):
+        return default
+    return block.get(key, default)
+
+
+def _extract_epub_to_outputs(
+    *,
+    epub_path: Path,
+    out_dir: Path,
+    expand_abbreviations: bool,
+    include_footnotes: bool,
+    detect_language: bool,
+) -> tuple[Path, Path, int]:
+    opts = IngestOptions(
+        normalize=True,
+        expand_abbreviations=expand_abbreviations,
+        include_footnotes_at_end=include_footnotes,
+        detect_language=detect_language,
+    )
+
+    book = ingest_epub(epub_path, opts=opts)
+
+    book_dir = ensure_dir(out_dir / _safe_book_dir_name(book.title))
+
+    json_path = book_dir / "book.json"
+    write_json(json_path, book.to_dict())
+
+    parts = []
+    header = f"{book.title}\n{book.author or ''}".strip()
+    if book.language:
+        header += f"\nLanguage: {book.language}"
+    parts.append(header)
+    parts.append("\n" + ("=" * 60) + "\n")
+
+    for ch in book.chapters:
+        parts.append(f"# {ch.title}\n")
+        parts.append(ch.full_text(include_footnotes=include_footnotes).strip())
+        parts.append("\n" + ("-" * 60) + "\n")
+
+    txt_path = book_dir / "book.txt"
+    write_text(txt_path, "\n".join(parts).strip() + "\n")
+
+    return json_path, txt_path, len(book.chapters)
 
 
 def _book_texts_from_chapters(chapters: list[dict[str, Any]]) -> list[str]:
@@ -183,44 +244,18 @@ def extract(
     """
     Extract EPUB to structured JSON + a narration-friendly plain text file.
     """
-    opts = IngestOptions(
-        normalize=True,
+    json_path, txt_path, chapter_count = _extract_epub_to_outputs(
+        epub_path=epub_path,
+        out_dir=out_dir,
         expand_abbreviations=expand_abbreviations,
-        include_footnotes_at_end=include_footnotes,
+        include_footnotes=include_footnotes,
         detect_language=detect_language,
     )
-
-    book = ingest_epub(epub_path, opts=opts)
-
-    # output folder per book
-    safe_title = "".join([c if c.isalnum() or c in (" ", "-", "_") else "_" for c in book.title]).strip()
-    safe_title = "_".join(safe_title.split())[:80] or "book"
-    book_dir = ensure_dir(out_dir / safe_title)
-
-    # JSON
-    json_path = book_dir / "book.json"
-    write_json(json_path, book.to_dict())
-
-    # Plain text
-    parts = []
-    header = f"{book.title}\n{book.author or ''}".strip()
-    if book.language:
-        header += f"\nLanguage: {book.language}"
-    parts.append(header)
-    parts.append("\n" + ("=" * 60) + "\n")
-
-    for ch in book.chapters:
-        parts.append(f"# {ch.title}\n")
-        parts.append(ch.full_text(include_footnotes=include_footnotes).strip())
-        parts.append("\n" + ("-" * 60) + "\n")
-
-    txt_path = book_dir / "book.txt"
-    write_text(txt_path, "\n".join(parts).strip() + "\n")
 
     print(f"[green]Done[/green] ✅")
     print(f"JSON: {json_path}")
     print(f"Text: {txt_path}")
-    print(f"Chapters: {len(book.chapters)}")
+    print(f"Chapters: {chapter_count}")
 
 
 @app.command()
@@ -430,3 +465,84 @@ def tts_book(
 
     print(f"Units rendered: {len(texts)}")
     print(f"Checkpoint: {state_path}")
+
+
+@app.command()
+def run_auto(
+    config: Path = typer.Option(Path("configs/pipeline.toml"), "--config", help="Pipeline config file (TOML)."),
+    speaker_wav: Path | None = typer.Option(None, "--speaker-wav", help="Reference narrator WAV for voice cloning."),
+    input_dir: Path | None = typer.Option(None, "--input-dir"),
+    out_dir: Path | None = typer.Option(None, "--out-dir", "-o"),
+    out_wav: Path | None = typer.Option(
+        None,
+        "--out",
+        help="Optional output base WAV. If omitted, uses <json-stem>.wav in the extracted book folder.",
+    ),
+    language: str | None = typer.Option(None, "--lang"),
+    device: str | None = typer.Option(None, "--device", help="e.g. 'cpu', 'cuda', 'mps' (if supported)"),
+    pause_ms: int | None = typer.Option(None, "--pause-ms"),
+    part_minutes: float | None = typer.Option(None, "--part-minutes"),
+    chapter: int = typer.Option(-1, "--chapter", help="Render one chapter index only; -1 renders all chapters."),
+    max_units: int = typer.Option(0, "--max-units"),
+    resume: bool = typer.Option(True, "--resume/--no-resume"),
+    expand_abbreviations: bool = typer.Option(False, "--expand-abbrev"),
+    include_footnotes: bool = typer.Option(False, "--include-footnotes"),
+    detect_language: bool = typer.Option(True, "--detect-language/--no-detect-language"),
+):
+    """
+    One-command pipeline:
+    - auto-detect exactly one EPUB in input-dir
+    - extract to JSON/TXT
+    - synthesize audiobook WAV(s)
+    """
+    cfg = _load_pipeline_toml(config)
+    speaker_wav = speaker_wav or Path(_cfg_value(cfg, "audio", "speaker_wav", "data/voice_samples/narrator.wav"))
+    input_dir = input_dir or Path(_cfg_value(cfg, "paths", "input_dir", "data/input_epubs"))
+    out_dir = out_dir or Path(_cfg_value(cfg, "paths", "out_dir", "data/work"))
+    language = language or str(_cfg_value(cfg, "audio", "language", "en"))
+    device = "" if device is None else device
+    if device == "":
+        device = str(_cfg_value(cfg, "audio", "device", ""))
+    if pause_ms is None:
+        pause_ms = int(_cfg_value(cfg, "audio", "pause_ms", 250))
+    if part_minutes is None:
+        part_minutes = float(_cfg_value(cfg, "audio", "part_minutes", 30.0))
+
+    if not input_dir.exists() or not input_dir.is_dir():
+        raise typer.BadParameter(f"Input dir not found: {input_dir}")
+
+    epubs = sorted([p for p in input_dir.iterdir() if p.is_file() and p.suffix.lower() == ".epub"])
+    if not epubs:
+        raise typer.BadParameter(f"No .epub files found in {input_dir}")
+    if len(epubs) > 1:
+        names = ", ".join([p.name for p in epubs[:5]])
+        extra = "" if len(epubs) <= 5 else f", ... (+{len(epubs)-5} more)"
+        raise typer.BadParameter(f"Expected exactly one EPUB in {input_dir}, found {len(epubs)}: {names}{extra}")
+
+    epub_path = epubs[0]
+    print(f"[cyan]Detected EPUB[/cyan]: {epub_path}")
+
+    json_path, txt_path, chapter_count = _extract_epub_to_outputs(
+        epub_path=epub_path,
+        out_dir=out_dir,
+        expand_abbreviations=expand_abbreviations,
+        include_footnotes=include_footnotes,
+        detect_language=detect_language,
+    )
+    print(f"[green]Extract complete[/green] ✅")
+    print(f"JSON: {json_path}")
+    print(f"Text: {txt_path}")
+    print(f"Chapters: {chapter_count}")
+
+    tts_book(
+        json_path=json_path,
+        speaker_wav=speaker_wav,
+        out_wav=out_wav,
+        language=language,
+        device=device,
+        pause_ms=pause_ms,
+        part_minutes=part_minutes,
+        chapter=chapter,
+        max_units=max_units,
+        resume=resume,
+    )
