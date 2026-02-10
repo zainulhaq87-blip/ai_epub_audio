@@ -1,0 +1,26 @@
+version: '3.8'
+
+services:
+  epub2audiobook:
+    build: .
+    image: epub2audiobook:latest
+    container_name: epub2audiobook
+    volumes:
+      # Mount data directories
+      - ./data/input_epubs:/app/data/input_epubs
+      - ./data/voice_samples:/app/data/voice_samples
+      - ./data/work:/app/data/work
+      # Mount config (optional - override defaults)
+      - ./configs/pipeline.toml:/app/configs/pipeline.toml
+    environment:
+      - TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
+    # Uncomment for GPU support (requires nvidia-docker)
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    # Override default command to run the full pipeline
+    command: ["uv", "run", "epub2audiobook", "run-auto", "--config", "configs/pipeline.toml", "--resume"]

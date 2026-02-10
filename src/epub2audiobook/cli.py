@@ -398,6 +398,10 @@ def tts_book(
     completed = set(state.get("completed_units", [])) if can_resume else set()
     unit_paths: list[Path] = []
 
+    if completed:
+        print(f"[cyan]Resuming from checkpoint: {len(completed)}/{len(texts)} units already completed[/cyan]")
+    
+    print(f"[cyan]Starting synthesis of {len(texts)} narration units...[/cyan]")
     for idx, text in enumerate(track(texts, description="Synthesizing units", transient=False)):
         unit_path = units_dir / f"unit_{idx:06d}.wav"
         unit_paths.append(unit_path)
@@ -533,6 +537,12 @@ def run_auto(
     print(f"JSON: {json_path}")
     print(f"Text: {txt_path}")
     print(f"Chapters: {chapter_count}")
+
+    print()
+    print("[bold cyan]═══════════════════════════════════════════════════════[/bold cyan]")
+    print("[bold cyan]Starting Text-to-Speech synthesis...[/bold cyan]")
+    print("[bold cyan]═══════════════════════════════════════════════════════[/bold cyan]")
+    print()
 
     tts_book(
         json_path=json_path,

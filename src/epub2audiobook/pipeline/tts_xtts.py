@@ -9,7 +9,11 @@ import re
 from typing import List, Optional
 import warnings
 
+# Suppress known third-party deprecation warnings before importing TTS/jieba
+warnings.filterwarnings("ignore", message=".*pkg_resources is deprecated as an API.*")
+
 import numpy as np
+from rich import print
 from rich.progress import track
 import soundfile as sf
 from TTS.api import TTS
@@ -33,13 +37,14 @@ class XTTSCloner:
         # Torch >=2.6 defaults torch.load(weights_only=True), which breaks current Coqui checkpoints.
         # We only load local model files from trusted sources in this pipeline.
         os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
+        print("[cyan]Loading XTTS voice cloning model...[/cyan] (this may take 2-5 minutes on first run)")
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.tts = TTS(self.opts.model_name)
         if device:
             self.tts.to(device)
+        print("[green]✅ Model loaded successfully![/green]")
 
     def _configure_quiet_runtime(self) -> None:
-        warnings.filterwarnings("ignore", message=".*pkg_resources is deprecated as an API.*")
         warnings.filterwarnings("ignore", message=".*TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD detected.*")
 
     def _synthesize(self, text: str) -> np.ndarray:

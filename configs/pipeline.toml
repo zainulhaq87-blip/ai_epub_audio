@@ -3,7 +3,7 @@ input_dir = "data/input_epubs"
 out_dir = "data/work"
 
 [audio]
-speaker_wav = "data/voice_samples/narrator_ai.wav"
+speaker_wav = "data/voice_samples/sample_3.wav"
 language = "en"
 device = "cpu"
 pause_ms = 250
